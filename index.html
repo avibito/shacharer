@@ -525,7 +525,7 @@ details summary{cursor:pointer;list-style-position:inside}
    שחרר v17 — single-pass rewrite of the v7…v16.2 layered patches.
    Storage keys and the record format are unchanged so existing data loads as-is.
    ========================================================================== */
-const VERSION = '19.0';
+const VERSION = '19.1';
 const KEY = 'shacharerHistory';          // { "D.M.YYYY": record }
 const SK  = 'shacharerCombinedSettings'; // calculation settings
 const BK  = 'shacharerV14Balances';      // { vacation, sick }
@@ -666,7 +666,7 @@ function analyze(d, key) {
   if (d.startCoffee && d.endCoffee && coffee === null) problems.push('שעות ההפסקה אינן תקינות');
   const deduct = settings.deductCoffee ? (coffee || 0) : 0;
   if (settings.deductCoffee && gross !== null && deduct > gross) problems.push('משך ההפסקה ארוך ממשך העבודה');
-  if (absence !== null && absence > 8 * 60) problems.push('נסיעה ליעד מעל 8 שעות — בדוק את השעות');
+  if (absence !== null && absence > 8 * 60) problems.push('נסיעה לעבודה מעל 8 שעות — בדוק את השעות');
   // "Arrival at destination" is the morning arrival; it can't come after work started.
   if (mins(d.arriveDest) !== null && mins(d.startWork) !== null && mins(d.arriveDest) > mins(d.startWork) && !crossesMidnight(d.leaveHome, d.arriveDest))
     problems.push('״הגעה לעבודה״ היא ההגעה בבוקר — רשומה אחרי התחלת העבודה. בסוף היום ממלאים ״חזרה הביתה״');
@@ -885,7 +885,18 @@ function renderCalc() {
   }
   // Only show real problems once the user has started reporting the day.
   const started = TIME_IDS.some(id => d[id]);
-  if (started || r.excluded) r.problems.forEach(t => { const p = document.createElement('div'); p.className = 'alert'; p.textContent = t; box.append(p); });
+  const swapped = arrivalLooksLikeReturn(); // its own message + fix button below replace the overlapping warnings
+  if (started || r.excluded) r.problems.filter(t => !(swapped && /הגעה לעבודה|נסיעה לעבודה|חסרה שעת חזרה/.test(t)))
+    .forEach(t => { const p = document.createElement('div'); p.className = 'alert'; p.textContent = t; box.append(p); });
+  // Visible one-tap fix as soon as the day is opened (not only when saving).
+  if (arrivalLooksLikeReturn()) {
+    const p = document.createElement('div'); p.className = 'alert';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'primary'; b.style.marginTop = '8px';
+    b.textContent = `העבר את ${$('arriveDest').value} ל״חזרה הביתה״`;
+    b.onclick = () => { $('returnHome').value = $('arriveDest').value; $('arriveDest').value = ''; saveDay(); };
+    p.append(`״הגעה לעבודה״ (${$('arriveDest').value}) נראית כמו שעת החזרה הביתה.`, document.createElement('br'), b);
+    box.prepend(p);
+  }
   if (r.overnight && r.net !== null) { const p = document.createElement('div'); p.className = 'note'; p.style.marginBottom = '8px'; p.textContent = '🌙 הסיום אחרי חצות — השעות נספרות ליום שבו התחלת.'; box.append(p); }
   // Daily maximum (incl. travel on external days): ask for an approval record.
   if (r.over) $('overText').textContent = `${fmt(r.net)} שעות — חריגה של ${fmt(r.over)} מעל המקסימום (${fmt(r.max)}). ` +
@@ -897,11 +908,15 @@ function renderCalc() {
 
 const arrivalFixDeclined = new Set();
 /** "Arrival at work" later than the start of work, with no return home yet, is almost surely the arrival home. */
-function maybeFixArrival() {
-  const a = $('arriveDest').value, sw = $('startWork').value, ew = $('endWork').value, key = selectedKey();
-  if (!a || $('returnHome').value || arrivalFixDeclined.has(key)) return;
+function arrivalLooksLikeReturn() {
+  const a = $('arriveDest').value, sw = $('startWork').value, ew = $('endWork').value;
+  if (!a || $('returnHome').value) return false;
   const late = (mins(sw) !== null && mins(a) > mins(sw)) || (mins(ew) !== null && mins(a) >= mins(ew));
-  if (!late || crossesMidnight($('leaveHome').value, a)) return;
+  return late && !crossesMidnight($('leaveHome').value, a);
+}
+function maybeFixArrival() {
+  const a = $('arriveDest').value, key = selectedKey();
+  if (!arrivalLooksLikeReturn() || arrivalFixDeclined.has(key)) return;
   if (confirm(`״הגעה לעבודה״ היא ההגעה בבוקר, אבל נרשמה ${a} — אחרי תחילת העבודה.\nלהעביר את ${a} ל״חזרה הביתה״?`)) {
     $('returnHome').value = a; $('arriveDest').value = '';
   } else arrivalFixDeclined.add(key);
