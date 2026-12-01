@@ -347,6 +347,10 @@ details summary{cursor:pointer;list-style-position:inside}
    <div class="table-wrap"><table><thead><tr><th>עובד</th><th>נסיעות</th><th>ימים</th><th>ק״מ</th><th>שעות</th><th>כנהג</th></tr></thead><tbody id="tByWorker"></tbody></table></div>
    <h3>לפי רכב</h3>
    <div class="table-wrap"><table><thead><tr><th>רכב</th><th>נסיעות</th><th>ימים</th><th>ק״מ</th><th>שעות</th><th>עובדים</th></tr></thead><tbody id="tByVehicle"></tbody></table></div>
+   <div id="tUtilWrap"><h3>ניצולת הצי</h3>
+   <p class="small" id="tUtilNote"></p>
+   <div class="table-wrap"><table><thead><tr><th>רכב</th><th>סוג</th><th>ימי שימוש</th><th>ניצולת</th><th>ימים בלי שימוש</th><th>ק״מ</th><th>שעות</th><th>מי השתמש</th></tr></thead><tbody id="tUtil"></tbody></table></div>
+   <p class="small" id="tPool"></p></div>
    <div id="tByWeekWrap"><h3>לפי שבוע</h3>
    <div class="table-wrap"><table><thead><tr><th>שבוע</th><th>נסיעות</th><th>ק״מ</th><th>שעות</th><th>עובדים</th></tr></thead><tbody id="tByWeek"></tbody></table></div></div>
    <div id="tByDayWrap"><h3>לפי יום</h3>
@@ -456,6 +460,7 @@ details summary{cursor:pointer;list-style-position:inside}
  <div class="panel" id="vehicleSettings">
   <h2>🚗 רכבים תפעוליים</h2>
   <p class="small">רכבי הצוות שיופיעו לבחירה מהירה בדיווח נסיעה. אפשר מספר רישוי, כינוי או שניהם.</p>
+  <p id="fleetNote" class="note hidden"></p>
   <div id="vehicleItems"></div>
   <div class="veh-add"><input id="newVehicle" placeholder="לדוגמה: 12-345-67 טנדר" aria-label="רכב חדש"><button type="button" id="addVehicle" class="primary">➕ הוסף רכב</button></div>
   <p id="vehicleStatus" class="status"></p>
@@ -515,7 +520,7 @@ details summary{cursor:pointer;list-style-position:inside}
    שחרר v17 — single-pass rewrite of the v7…v16.2 layered patches.
    Storage keys and the record format are unchanged so existing data loads as-is.
    ========================================================================== */
-const VERSION = '18.5';
+const VERSION = '18.6';
 const KEY = 'shacharerHistory';          // { "D.M.YYYY": record }
 const SK  = 'shacharerCombinedSettings'; // calculation settings
 const BK  = 'shacharerV14Balances';      // { vacation, sick }
@@ -925,7 +930,16 @@ function tripCard(t, i) {
    <div class="field km"><label>ק״מ בחזרה</label><input data-k="kmEnd" type="number" min="0" step="1" inputmode="numeric"></div>
    <div class="field"><label>תפקיד</label><select data-k="role"><option value="driver">נהג</option><option value="passenger">נוסע</option></select></div>
    <div class="small trip-sum"></div>`;
-  card.querySelectorAll('[data-k]').forEach(el => { const v = t[el.dataset.k]; el.value = v ?? (el.tagName === 'SELECT' ? el.options[0].value : ''); });
+  if (hasFleet()) {
+    // Replace the free-text field with the approved fleet (an old value outside the fleet stays selectable).
+    const input = card.querySelector('[data-k=vehicle]'), sel = document.createElement('select');
+    sel.dataset.k = 'vehicle';
+    const opts = fleet().map(v => new Option(v.name + (v.type === 'fixed' ? (v.assignedTo ? ` (צמוד — ${v.assignedTo})` : ' (צמוד)') : ' (מאגר)'), v.name));
+    if (t.vehicle && !fleet().some(v => v.name === t.vehicle)) opts.push(new Option(t.vehicle + ' (לא ברשימה)', t.vehicle));
+    sel.replaceChildren(new Option('בחר רכב…', ''), ...opts);
+    input.replaceWith(sel);
+  }
+  card.querySelectorAll('[data-k]').forEach(el => { const v = t[el.dataset.k]; el.value = v ?? (el.tagName === 'SELECT' && el.dataset.k !== 'vehicle' ? el.options[0].value : ''); });
   return card;
 }
 function renderTrips(trips) {
@@ -942,7 +956,7 @@ function addTrip() {
   const fixedDay = ['fixed','fixedClock'].includes($('dayType').value);
   let lastVehicle = ''; try { lastVehicle = localStorage.getItem('shacharerLastVehicle') || ''; } catch {}
   trips.push({
-    vehicle: prev?.vehicle || lastVehicle || (settings.vehicles || [])[0] || '',
+    vehicle: prev?.vehicle || (hasFleet() ? (myFleetVehicle()?.name || (fleet().some(v => v.name === lastVehicle) ? lastVehicle : '')) : (lastVehicle || (settings.vehicles || [])[0] || '')),
     from: prev ? prev.from : (fixedDay ? 'fixed' : 'home'),
     to: $('siteName').value.trim(),
     depart: state.date === todayIso() ? nowHHMM() : '', ret: '',
@@ -1183,6 +1197,11 @@ function readySend() {
 /* ---------- approved recipients & manager access (config.json, editable only by the repo owner) ---------- */
 let appConfig = { recipients: [] };
 const recipients = () => (appConfig.recipients || []).filter(r => r && r.id && r.name);
+/* Central fleet (config.json → fleet): [{ name, type:'fixed'|'pool', assignedTo? }]. When defined, workers pick only from it. */
+const fleet = () => (appConfig.fleet || []).filter(v => v && v.name).map(v => ({ name: String(v.name).trim(), type: v.type === 'fixed' ? 'fixed' : 'pool', assignedTo: String(v.assignedTo || '').trim() }));
+const hasFleet = () => fleet().length > 0;
+const myFleetVehicle = () => fleet().find(v => v.type === 'fixed' && v.assignedTo && v.assignedTo === (settings.reporterName || '').trim());
+const WORK_DAYS = () => Array.isArray(appConfig.workDays) && appConfig.workDays.length ? appConfig.workDays : [0, 1, 2, 3, 4]; // Sun–Thu
 function currentRecipient() {
   const list = recipients();
   return list.find(r => r.id === settings.recipientId) || (list.length === 1 ? list[0] : null);
@@ -1194,7 +1213,19 @@ async function loadConfig() {
     const res = await fetch('./config.json', { cache: 'no-cache' });
     if (res.ok) { const c = await res.json(); if (c && Array.isArray(c.recipients)) { appConfig = c; try { localStorage.setItem('shacharerConfig', JSON.stringify(c)); } catch {} } }
   } catch {}
-  renderSendSettings(); renderManager();
+  renderSendSettings(); renderManager(); renderFleetMode();
+}
+function renderFleetMode() {
+  // Personal vehicle list is replaced by the central fleet when one is defined.
+  const on = hasFleet();
+  $('vehicleSettings').querySelectorAll('#vehicleItems, .veh-add, #vehicleStatus').forEach(el => el.classList.toggle('hidden', on));
+  $('fleetNote').classList.toggle('hidden', !on);
+  if (on) {
+    const mine = myFleetVehicle();
+    $('fleetNote').textContent = 'רשימת הרכבים נקבעת על ידי מנהל האפליקציה: ' + fleet().map(v => v.name + (v.type === 'fixed' ? ` (צמוד${v.assignedTo ? ' — ' + v.assignedTo : ''})` : ' (מאגר)')).join(' · ') +
+      (mine ? `. הרכב הצמוד שלך: ${mine.name}` : '');
+  }
+  if ($('trips').children.length) renderTrips(readTrips());
 }
 const normCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 async function hashCode(code) {
@@ -1424,6 +1455,25 @@ function weeksOfMonth(month) {
   while (start <= end) { const ws = weekStart(start), we = addDays(ws, 6); const to = we > end ? end : we; out.push({ from: start, to }); start = addDays(to, 1); }
   return out;
 }
+/** Fleet utilization for a date range: per vehicle (incl. unused ones) and pool peak demand. */
+function fleetUtilization(from, to, trips) {
+  const workDays = []; for (let d = from; d <= to; d = addDays(d, 1)) if (WORK_DAYS().includes(dateOf(d).getDay())) workDays.push(d);
+  const names = [...new Set([...fleet().map(v => v.name), ...trips.map(t => t.vehicle).filter(Boolean)])];
+  const rows = names.map(name => {
+    const f = fleet().find(v => v.name === name), arr = trips.filter(t => t.vehicle === name), d = arr.filter(isDriverT);
+    const days = [...new Set(arr.map(t => keyToIso(t.k)))];
+    const usedWork = days.filter(x => workDays.includes(x)).length;
+    const byAssignee = f && f.type === 'fixed' && f.assignedTo ? new Set(arr.filter(t => t.worker === f.assignedTo).map(t => t.k)).size : null;
+    const users = [...new Set(arr.map(t => t.worker))];
+    return { name, type: f ? (f.type === 'fixed' ? `צמוד${f.assignedTo ? ' — ' + f.assignedTo : ''}` : 'מאגר') : 'לא ברשימה', pool: f?.type === 'pool',
+      days: days.length, pct: workDays.length ? Math.round(usedWork / workDays.length * 100) : 0, idle: workDays.length - usedWork,
+      km: sumT(d, kmOfTeam), mins: sumT(d, minsT), users: users.join(', '), byAssignee, byOthers: byAssignee === null ? null : days.length - byAssignee };
+  }).sort((a, b) => b.pct - a.pct || a.name.localeCompare(b.name));
+  const poolNames = fleet().filter(v => v.type === 'pool').map(v => v.name);
+  const perDay = workDays.map(d => new Set(trips.filter(t => keyToIso(t.k) === d && poolNames.includes(t.vehicle)).map(t => t.vehicle)).size);
+  const pool = poolNames.length ? { size: poolNames.length, peak: Math.max(0, ...perDay), avg: perDay.length ? perDay.reduce((a, b) => a + b, 0) / perDay.length : 0, full: perDay.filter(n => n >= poolNames.length).length } : null;
+  return { workDays: workDays.length, rows, pool };
+}
 function renderTeam() {
   if (teamView.mode !== 'month') ensureTeamDay();
   document.querySelectorAll('#teamModes [data-mode]').forEach(b => b.classList.toggle('selected', b.dataset.mode === teamView.mode));
@@ -1442,6 +1492,12 @@ function renderTeam() {
   if (teamView.mode === 'month') fill('tByWeek', weeksOfMonth(state.month).map(w => { const x = teamAggregate(teamTripsIn(w.from, w.to));
     return row([`${shortDate(w.from)}–${shortDate(w.to)}`, x.driven.length, sumT(x.driven, kmOfTeam), fmt(sumT(x.driven, minsT)), x.workers], [1, 2, 3, 4]); }), 5);
   fill('tTripRows', a.trips.map(t => row([t.worker, t.vehicle || '—', t.from || '—', t.to || '—', `${t.depart || '—'}–${t.ret || '—'}`, t.km === '' ? '—' : t.km, t.role], [4, 5])), 7);
+  const u = fleetUtilization(range.from, range.to, a.trips);
+  $('tUtilWrap').classList.toggle('hidden', teamView.mode === 'day' || (!hasFleet() && !a.trips.length));
+  $('tUtilNote').textContent = `${u.workDays} ימי עבודה בתקופה (${WORK_DAYS().map(d => WEEKDAYS[d]).join(', ')}). ניצולת = ימים שבהם הרכב היה בשימוש מתוך ימי העבודה.` + (hasFleet() ? '' : ' רשימת הצי טרם הוגדרה — מוצגים רק רכבים שדווחו.');
+  fill('tUtil', u.rows.map(v => row([v.name, v.type, v.days, v.pct + '%', v.idle, v.km, fmt(v.mins),
+    v.byAssignee === null ? v.users : `${v.users} (הצמוד: ${v.byAssignee} ימים, אחרים: ${v.byOthers})`], [2, 3, 4, 5, 6])), 8);
+  $('tPool').textContent = u.pool ? `מאגר (${u.pool.size} רכבים): שיא של ${u.pool.peak} רכבים בשימוש באותו יום · ממוצע ${u.pool.avg.toFixed(1)} ביום · ${u.pool.full} ימים שבהם כל רכבי המאגר היו בשימוש.` : '';
   $('tByWeekWrap').classList.toggle('hidden', teamView.mode !== 'month');
   $('tByDayWrap').classList.toggle('hidden', teamView.mode === 'day');
   $('tTripsWrap').classList.toggle('hidden', teamView.mode !== 'day');
@@ -1547,7 +1603,7 @@ function tableSheet(name, header, rows, cols, sumCols = {}) {
 function exportTeamXlsx() {
   const from = state.month + '-01', to = monthEnd(state.month), trips = teamTripsIn(from, to);
   if (!trips.length) return toast('אין נתוני צוות לחודש זה');
-  const a = teamAggregate(trips);
+  const a = teamAggregate(trips), u = fleetUtilization(from, to, trips);
   const weeks = weeksOfMonth(state.month).map(w => ({ ...w, a: teamAggregate(teamTripsIn(w.from, w.to)) }));
   const summary = { name: 'סיכום', header: false, cols: [34, 18], rows: [
     [{ v: `סיכום רכב תפעולי — ${monthLabel()}`, s: 7 }],
@@ -1558,6 +1614,8 @@ function exportTeamXlsx() {
     ['ק״מ רכב', sumT(a.driven, kmOfTeam)],
     ['שעות שימוש ברכב', { m: sumT(a.driven, minsT) }],
     ['ימים עם נסיעות', a.byDay.length],
+    ['ימי עבודה בחודש', u.workDays],
+    ...(u.pool ? [['רכבי מאגר', u.pool.size], ['שיא רכבי מאגר בשימוש ביום', u.pool.peak], ['ממוצע רכבי מאגר בשימוש ביום', Math.round(u.pool.avg * 10) / 10], ['ימים שכל המאגר בשימוש', u.pool.full]] : []),
     [],
     ['נתוני רכב נספרים לפי דיווח הנהג בלבד; נסיעות כנוסע מופיעות בגיליון "לפי עובד" ובפירוט.'],
   ] };
@@ -1565,6 +1623,9 @@ function exportTeamXlsx() {
     summary,
     tableSheet('לפי עובד', ['עובד', 'נסיעות', 'ימים', 'ק״מ (כנהג)', 'שעות', 'כנהג', 'כנוסע'],
       a.byWorker.map(w => [w.name, w.trips, w.days, w.km, { m: w.mins }, w.driver, w.passenger]), [22, 10, 9, 12, 10, 9, 9], { 1: 'n', 2: 'n', 3: 'n', 4: 'time', 5: 'n', 6: 'n' }),
+    tableSheet('ניצולת', ['רכב', 'סוג', 'ימי שימוש', 'ניצולת %', 'ימים בלי שימוש', 'ק״מ', 'שעות', 'ימים של הצמוד', 'ימים של אחרים', 'מי השתמש'],
+      u.rows.map(v => [v.name, v.type, v.days, v.pct, v.idle, v.km, { m: v.mins }, v.byAssignee ?? '', v.byOthers ?? '', v.users]),
+      [24, 20, 10, 10, 12, 9, 9, 12, 12, 34], { 5: 'n', 6: 'time' }),
     tableSheet('לפי רכב', ['רכב', 'נסיעות', 'ימים', 'ק״מ', 'שעות', 'עובדים'],
       a.byVehicle.map(v => [v.name, v.trips, v.days, v.km, { m: v.mins }, v.workers]), [24, 10, 9, 10, 10, 36], { 1: 'n', 3: 'n', 4: 'time' }),
     tableSheet('לפי שבוע', ['מתאריך', 'עד תאריך', 'נסיעות', 'ק״מ', 'שעות', 'עובדים'],
