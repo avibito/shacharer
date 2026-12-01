@@ -377,6 +377,8 @@ details summary{cursor:pointer;list-style-position:inside}
   <h3>פירוט יומי</h3>
   <div class="table-wrap"><table><thead><tr><th>תאריך</th><th>סוג</th><th>שעות</th><th>תקן</th><th>הפרש</th><th>מצב</th></tr></thead><tbody id="monthRows"></tbody></table></div>
   <p class="small">ימים שאין להם דיווח שמור אינם נחשבים אוטומטית לימי עבודה או לחיסור. ימים עם נתונים חסרים אינם נספרים בסיכומי השעות.</p>
+  <div class="actions"><button type="button" id="hoursXlsx" class="primary wide">📊 דוח שעות חודשי Excel</button></div>
+  <label class="field" style="border:0"><span>להציג בדוח את עמודות התקן וההפרש</span><input type="checkbox" id="xlsQuota"></label>
   <div class="actions"><button type="button" id="smartCsv" class="wide">ייצוא דוח חודשי מפורט CSV</button></div>
  </div>
 
@@ -522,7 +524,7 @@ details summary{cursor:pointer;list-style-position:inside}
    שחרר v17 — single-pass rewrite of the v7…v16.2 layered patches.
    Storage keys and the record format are unchanged so existing data loads as-is.
    ========================================================================== */
-const VERSION = '18.8';
+const VERSION = '18.9';
 const KEY = 'shacharerHistory';          // { "D.M.YYYY": record }
 const SK  = 'shacharerCombinedSettings'; // calculation settings
 const BK  = 'shacharerV14Balances';      // { vacation, sick }
@@ -1621,11 +1623,12 @@ const XL = (() => {
       if (i === head && sh.header !== false && typeof c === 'string') return `<c r="${ref}" s="1" t="inlineStr"><is><t xml:space="preserve">${esc(c)}</t></is></c>`;
       return cellXml(c, ref);
     }).join('')}</row>`).join('');
-    const cols = sh.cols ? `<cols>${sh.cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : '';
+    const hid = new Set(sh.hiddenCols || []);
+    const cols = sh.cols ? `<cols>${sh.cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"${hid.has(i) ? ' hidden="1"' : ''}/>`).join('')}</cols>` : '';
     const pane = sh.header !== false ? `<pane ySplit="${head + 1}" topLeftCell="A${head + 2}" activePane="bottomLeft" state="frozen"/>` : '';
     const af = sh.autoFilter && sh.rows.length > head + 1 ? `<autoFilter ref="A${head + 1}:${col(sh.rows[head].length - 1)}${sh.dataEnd ?? sh.rows.length}"/>` : '';
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0">${pane}</sheetView></sheetViews>${cols}<sheetData>${rows}</sheetData>${af}</worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView rightToLeft="1" workbookViewId="0">${pane}</sheetView></sheetViews>${cols}<sheetData>${rows}</sheetData>${af}<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
   }
   function build(sheets) {
     const n = sheets.length, ids = sheets.map((_, i) => i + 1);
@@ -1643,11 +1646,13 @@ const XL = (() => {
 })();
 
 /** Table sheet with a header row, data rows and a SUM total row for the given numeric columns. */
-function tableSheet(name, header, rows, cols, sumCols = {}) {
-  const first = 2, last = rows.length + 1;
+function tableSheet(name, header, rows, cols, sumCols = {}, opts = {}) {
+  const top = opts.title ? [[{ v: opts.title, s: 7 }], [opts.subtitle || '']] : [];
+  const head = top.length, first = head + 2, last = head + rows.length + 1;
   const total = rows.length ? [ { v: 'סה״כ', s: 4 }, ...header.slice(1).map((_, k) => { const j = k + 1, kind = sumCols[j];
+    if (kind && typeof kind === 'object') return { v: kind.v, s: 4 };
     return kind ? { f: `SUM(${XL.col(j)}${first}:${XL.col(j)}${last})`, s: kind === 'time' ? 5 : 6 } : { v: '', s: 4 }; }) ] : null;
-  return { name, cols, rows: [header, ...rows, ...(total ? [total] : [])], autoFilter: true, dataEnd: last };
+  return { name, cols, rows: [...top, header, ...rows, ...(total ? [total] : [])], autoFilter: true, headerRow: head, dataEnd: last, hiddenCols: opts.hiddenCols };
 }
 async function exportTeamXlsx() {
   const from = state.month + '-01', to = monthEnd(state.month), trips = teamTripsIn(from, to);
@@ -1737,6 +1742,44 @@ function exportDay() { download(toCsv([CSV_HEADERS, csvRow(readForm(), selectedK
 function exportMonth() {
   const data = monthEntries(); if (!data.length) return toast('אין דיווחים בחודש הנבחר');
   download(toCsv([CSV_HEADERS, ...data.map(r => csvRow(r.d, r.k))]), `shacharer_month_${state.month}.csv`, 'text/csv;charset=utf-8');
+}
+/* Personal monthly hours report (.xlsx): the day's times, totals, and quota columns that can be hidden. */
+function exportHoursXlsx() {
+  const data = monthEntries(); if (!data.length) return toast('אין דיווחים בחודש הנבחר');
+  const showQuota = $('xlsQuota').checked;
+  const t = v => mins(v) === null ? '' : { m: mins(v) };
+  const status = r => !r.complete ? 'לבדיקה' : r.excluded ? '' : r.flags.length ? 'נדרש אישור' : r.over ? `חריגה אושרה (${r.d.overApprover})` : 'תקין';
+  const rows = data.map(r => {
+    const d = r.d, iso = keyToIso(r.k), o = overtime(r), timed = !r.excluded && r.net !== null;
+    const brk = d.startCoffee && d.endCoffee ? span(d.startCoffee, d.endCoffee) : null;
+    return [{ d: iso }, WEEKDAYS[dateOf(iso).getDay()], typeLabel(r.type), d.siteName || d.country || '',
+      t(d.leaveHome), t(d.arriveDest), t(d.startWork), t(d.endWork), t(d.returnHome), brk === null ? '' : { m: brk },
+      timed ? { m: r.net } : '', ABSENCE.has(r.type) ? { m: absenceMinutes(d, r.k) } : '',
+      timed && r.quota ? { m: r.quota } : '', timed ? signed(r.net - r.quota) : '',
+      o ? { m: o.extra } : '', o ? { m: o.ot125 } : '', o ? { m: o.ot150 } : '',
+      status(r), [...r.problems, ...r.flags].join(' | ') || (d.notes || '')];
+  });
+  // Same set of days as the hours/quota columns, so the totals agree.
+  const timedRows = data.filter(r => !r.excluded && r.net !== null);
+  const net = timedRows.reduce((n, r) => n + r.net, 0), quota = timedRows.reduce((n, r) => n + r.quota, 0);
+  const who = settings.reporterName || '';
+  const header = ['תאריך', 'יום', 'סוג יום', 'אתר / מדינה', 'יציאה מהבית', 'הגעה ליעד', 'התחלת עבודה', 'סיום עבודה', 'חזרה הביתה', 'הפסקה',
+    'סה״כ שעות', 'חופשה / מחלה', 'תקן', 'הפרש', 'מעל מכסה', '125%', '150%', 'סטטוס', 'הערות'];
+  const sheet = tableSheet('דוח שעות', header, rows, [12, 8, 15, 16, 10, 10, 10, 10, 10, 8, 10, 11, 9, 9, 10, 9, 9, 16, 34],
+    { 9: 'time', 10: 'time', 11: 'time', 12: 'time', 13: { v: signed(net - quota) }, 14: 'time', 15: 'time', 16: 'time' },
+    { title: `דוח שעות חודשי — ${monthLabel()}${who ? ' — ' + who : ''}`, subtitle: `הופק ב-${isoToDisplay(todayIso())} מאפליקציית שחרר. ${showQuota ? '' : 'עמודות התקן וההפרש מוסתרות (קליק ימני על כותרות העמודות ← הצג).'}`,
+      hiddenCols: showQuota ? [] : [12, 13] });
+  const sheets = [sheet];
+  const trips = monthTrips(data);
+  if (trips.length) sheets.push(tableSheet('נסיעות רכב', ['תאריך', 'יום', 'רכב', 'יציאה מ', 'יעד', 'שעת יציאה', 'שעת חזרה', 'משך', 'ק״מ', 'תפקיד'],
+    trips.map(x => { const iso = keyToIso(x.k), km = tripKm(x); return [{ d: iso }, WEEKDAYS[dateOf(iso).getDay()], x.vehicle, TRIP_FROM[x.from] || TRIP_FROM.home, x.to,
+      t(x.depart), t(x.ret), tripMinutes(x) === null ? '' : { m: tripMinutes(x) }, km ?? '', TRIP_ROLE[x.role] || TRIP_ROLE.driver]; }),
+    [12, 8, 16, 18, 16, 10, 10, 9, 8, 8], { 7: 'time', 8: 'n' }, { title: `נסיעות ברכב תפעולי — ${monthLabel()}${who ? ' — ' + who : ''}` }));
+  const blob = XL.build(sheets), url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = `shacharer_hours_${state.month}.xlsx`; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  try { localStorage.setItem('shacharerXlsQuota', showQuota ? '1' : ''); } catch {}
+  toast('📊 דוח השעות הורד');
 }
 function exportSmart() {
   const data = monthEntries(); if (!data.length) return toast('אין דיווחים בחודש הנבחר');
@@ -2154,6 +2197,8 @@ function init() {
   $('shareBtn').onclick = shareDay;
   $('monthCsv').onclick = exportMonth;
   $('smartCsv').onclick = exportSmart;
+  $('hoursXlsx').onclick = exportHoursXlsx;
+  try { $('xlsQuota').checked = localStorage.getItem('shacharerXlsQuota') === '1'; } catch {}
   $('backupBtn').onclick = backup;
   $('backupSettings').onclick = backup;
   $('importFile').onchange = async e => {
