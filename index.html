@@ -522,7 +522,7 @@ details summary{cursor:pointer;list-style-position:inside}
    שחרר v17 — single-pass rewrite of the v7…v16.2 layered patches.
    Storage keys and the record format are unchanged so existing data loads as-is.
    ========================================================================== */
-const VERSION = '18.7';
+const VERSION = '18.8';
 const KEY = 'shacharerHistory';          // { "D.M.YYYY": record }
 const SK  = 'shacharerCombinedSettings'; // calculation settings
 const BK  = 'shacharerV14Balances';      // { vacation, sick }
@@ -1229,7 +1229,9 @@ const myFleetVehicle = () => { const h = hashOfName(settings.reporterName); retu
 const WORK_DAYS = () => Array.isArray(appConfig.workDays) && appConfig.workDays.length ? appConfig.workDays : [0, 1, 2, 3, 4]; // Sun–Thu
 function currentRecipient() {
   const list = recipients();
-  return list.find(r => r.id === settings.recipientId) || (list.length === 1 ? list[0] : null);
+  // A stored choice counts only if it was made when there was more than one recipient to choose from.
+  const chosen = settings.recipientPicked ? list.find(r => r.id === settings.recipientId) : null;
+  return chosen || list.find(r => r.default) || (list.length === 1 ? list[0] : null);
 }
 async function loadConfig() {
   const cached = readJSON('shacharerConfig', null);
@@ -1354,7 +1356,7 @@ function renderSendSettings() {
 function saveSend() {
   const id = $('recipientSelect').value;
   if (recipients().length && !recipients().some(r => r.id === id)) { setStatus('sendStatus', 'יש לבחור מקבל סיכום מהרשימה', 'warn'); return; }
-  settings = { ...settings, reporterName: $('reporterName').value.trim(), recipientId: id };
+  settings = { ...settings, reporterName: $('reporterName').value.trim(), recipientId: id, recipientPicked: recipients().length > 1 };
   delete settings.recipientName; delete settings.recipientPhone;
   writeJSON(SK, settings); renderSendSettings(); setStatus('sendStatus', '✓ פרטי השליחה נשמרו');
   hashNames([settings.reporterName]).then(() => { renderFleetMode(); if (hasFleet() && fleet().some(v => v.type === 'fixed'))
