@@ -522,7 +522,7 @@ details summary{cursor:pointer;list-style-position:inside}
    שחרר v17 — single-pass rewrite of the v7…v16.2 layered patches.
    Storage keys and the record format are unchanged so existing data loads as-is.
    ========================================================================== */
-const VERSION = '18.9';
+const VERSION = '18.8';
 const KEY = 'shacharerHistory';          // { "D.M.YYYY": record }
 const SK  = 'shacharerCombinedSettings'; // calculation settings
 const BK  = 'shacharerV14Balances';      // { vacation, sick }
@@ -1205,9 +1205,7 @@ function readySend() {
 }
 /* ---------- approved recipients & manager access (config.json, editable only by the repo owner) ---------- */
 let appConfig = { recipients: [] };
-// Everyone who may log in (managers + admins). Hidden ones (e.g. the system admin) never appear to workers.
-const authorized = () => (appConfig.recipients || []).filter(r => r && r.id && r.name);
-const recipients = () => authorized().filter(r => !r.hidden);
+const recipients = () => (appConfig.recipients || []).filter(r => r && r.id && r.name);
 // Phones are kept encoded in the public config (not plain text, so not found by searches); decoded only to open WhatsApp.
 const encodePhone = p => btoa(String(p).replace(/\D/g, '').split('').reverse().join(''));
 const phoneOf = r => { if (!r) return ''; if (r.phone) return r.phone; try { return r.phoneEnc ? atob(r.phoneEnc).split('').reverse().join('') : ''; } catch { return ''; } };
@@ -1272,7 +1270,7 @@ async function hashCode(code) {
 function managerSession() {
   const m = readJSON('shacharerManager', null);
   if (!m) return null;
-  const r = authorized().find(x => x.id === m.id && x.codeHash === m.hash);
+  const r = recipients().find(x => x.id === m.id && x.codeHash === m.hash);
   return r || null; // revoked or code changed in config.json → no access
 }
 function renderManager() {
@@ -1311,7 +1309,7 @@ async function managerLogin() {
   if (normCode(code).length < 8) { setStatus('loginStatus', 'יש להזין את הקוד המלא', 'warn'); return; }
   if (!crypto.subtle) { setStatus('loginStatus', 'הכניסה זמינה רק דרך כתובת האתר המאובטחת (https)', 'err'); return; }
   const h = await hashCode(code);
-  const r = authorized().find(x => x.codeHash === h);
+  const r = recipients().find(x => x.codeHash === h);
   if (!r) {
     const f = lockInfo(), count = f.count + 1;
     writeJSON('shacharerLoginFails', count >= MAX_FAILS ? { count: 0, until: Date.now() + LOCK_MS } : { count, until: 0 });
