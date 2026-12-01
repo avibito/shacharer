@@ -1206,6 +1206,9 @@ function readySend() {
 /* ---------- approved recipients & manager access (config.json, editable only by the repo owner) ---------- */
 let appConfig = { recipients: [] };
 const recipients = () => (appConfig.recipients || []).filter(r => r && r.id && r.name);
+// Phones are kept encoded in the public config (not plain text, so not found by searches); decoded only to open WhatsApp.
+const encodePhone = p => btoa(String(p).replace(/\D/g, '').split('').reverse().join(''));
+const phoneOf = r => { if (!r) return ''; if (r.phone) return r.phone; try { return r.phoneEnc ? atob(r.phoneEnc).split('').reverse().join('') : ''; } catch { return ''; } };
 /* Central fleet (config.json → fleet): [{ name, type:'fixed'|'pool', assignedTo? }]. When defined, workers pick only from it. */
 // Names are never stored in the public config: only a hash of the exact name the worker types in "השם שלך".
 const fleet = () => (appConfig.fleet || []).filter(v => v && v.name).map(v => ({ name: String(v.name).trim(), type: v.type === 'fixed' ? 'fixed' : 'pool', assignedHash: v.assignedHash || '', dept: v.dept || '' }));
@@ -1329,7 +1332,7 @@ async function createManager() {
   if (phone && !waPhone(phone)) { setStatus('managerStatus', 'מספר טלפון לא תקין', 'warn'); return; }
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', rnd = crypto.getRandomValues(new Uint8Array(10));
   const raw = [...rnd].map(b => A[b % A.length]).join(''), code = raw.slice(0, 5) + '-' + raw.slice(5);
-  const entry = { id: 'm' + Date.now().toString(36), name, phone, codeHash: await hashCode(code), admin: $('newMgrAdmin').checked };
+  const entry = { id: 'm' + Date.now().toString(36), name, ...(phone ? { phoneEnc: encodePhone(phone) } : {}), codeHash: await hashCode(code), admin: $('newMgrAdmin').checked };
   $('newMgrCode').textContent = code;
   $('newMgrJson').value = JSON.stringify(entry, null, 2);
   $('newMgrOut').classList.remove('hidden'); setStatus('managerStatus', '');
@@ -1338,7 +1341,7 @@ function sendWhatsapp() {
   const trips = readySend(); if (!trips) return;
   const r = currentRecipient();
   const text = `אל: ${r.name}\n` + vehicleSummaryText(trips);
-  window.open(`https://wa.me/${waPhone(r.phone)}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+  window.open(`https://wa.me/${waPhone(phoneOf(r))}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
 function renderSendSettings() {
   $('reporterName').value = settings.reporterName || '';
@@ -1348,7 +1351,7 @@ function renderSendSettings() {
   sel.value = cur ? cur.id : '';
   sel.disabled = !list.length;
   $('recipientNote').textContent = !list.length ? 'המפתח טרם הגדיר מקבלי סיכומים. לא ניתן לשלוח עד שיוגדרו.' :
-    cur && !waPhone(cur.phone) ? 'למקבל זה לא הוגדר טלפון — בשליחה וואטסאפ ייפתח ותבחר את איש הקשר שלו.' : 'רשימת המקבלים נקבעת על ידי מפתח האפליקציה בלבד.';
+    cur && !waPhone(phoneOf(cur)) ? 'למקבל זה לא הוגדר טלפון — בשליחה וואטסאפ ייפתח ותבחר את איש הקשר שלו.' : 'רשימת המקבלים נקבעת על ידי מפתח האפליקציה בלבד.';
   const r = cur;
   $('sendInfo').textContent = `הסיכום של ${monthLabel()} יישלח ` + (r ? `ל${r.name}` : '— טרם נבחר מקבל מורשה (בהגדרות)') +
     (settings.reporterName ? ` בשם ${settings.reporterName}.` : '. (מומלץ להזין את שמך בהגדרות.)') + ' רק נתוני הנסיעות נשלחים.';
