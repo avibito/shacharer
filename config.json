@@ -1,5 +1,5 @@
 {
-  "_הסבר": "קובץ ההרשאות של שחרר. רק בעל המאגר יכול לערוך אותו. recipients = מי מורשה לקבל סיכומי רכב תפעולי. admin = רשאי ליצור קודים לממונים. phone לא חובה (בלי טלפון וואטסאפ ייפתח לבחירה ידנית).",
+  "_הסבר": "קובץ ההרשאות של שחרר. רק בעל המאגר יכול לערוך אותו. recipients = מי מורשה לקבל סיכומי רכב תפעולי (admin = רשאי ליצור קודים לממונים; phone לא חובה). fleet = רכבי הצי: type fixed = צמוד, pool = מאגר. שמות עובדים אינם נשמרים כאן — רק assignedHash/h, קוד מוצפן של השם המדויק שהעובד מזין באפליקציה. workDays = ימי עבודה (0=ראשון).",
   "recipients": [
     {
       "id": "avi",
@@ -7,6 +7,103 @@
       "phone": "",
       "codeHash": "167816bb81e4dd565a1a71bfd3b82f341e9ca8ff8c16a21751e83891d3d5261e",
       "admin": true
+    }
+  ],
+  "workDays": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "workers": [
+    {
+      "h": "dcb4f445e80b3cd865fbf227f77ac15354b6b64fb7630e207c7f6b5172c9502e",
+      "dept": "מכניקה"
+    },
+    {
+      "h": "44816a7db0c61438dd532a809d280929fd55fee44aef68fd98ea0d8a0bd03680",
+      "dept": "מכניקה"
+    },
+    {
+      "h": "8a0551a0ea68f0e1c4dcdc0ee2f2cc2e34f4dfba34cd6f23f5e19c5511c91af6",
+      "dept": "אופטיקה"
+    },
+    {
+      "h": "0ff39c933b52efcd29f0f10da14ab24b110d1e5b56cc8f87a7d8aeaa9efa547d",
+      "dept": "אלקטרוניקה"
+    },
+    {
+      "h": "7c5f831dfcea96b4718175fcf1d80b680281920918633af6ce4392f589e8e02a",
+      "dept": "אלקטרוניקה"
+    },
+    {
+      "h": "316e34b6519c6a7389232d659b64fd62f5513284e6fa6ca42a0497e43efc1f26",
+      "dept": "אלקטרוניקה"
+    },
+    {
+      "h": "10591241459fe0ad22be520b7fadc079b2dc06c1f79b99672e1de8e8398b2eff",
+      "dept": "אלקטרוניקה"
+    },
+    {
+      "h": "1356b0a69bb0971dd7be957755b4d844171d324fcb0e38ac9f1e3dc30320e7b5",
+      "dept": "אלקטרוניקה"
+    },
+    {
+      "h": "d77e2d751e8f8be2b302c9d565567bd0a16ce5da7d33830cee959847c2f75bbd",
+      "dept": "אלקטרוניקה"
+    }
+  ],
+  "fleet": [
+    {
+      "name": "34823804",
+      "type": "fixed",
+      "assignedHash": "dcb4f445e80b3cd865fbf227f77ac15354b6b64fb7630e207c7f6b5172c9502e",
+      "dept": "מכניקה"
+    },
+    {
+      "name": "81659103",
+      "type": "fixed",
+      "assignedHash": "44816a7db0c61438dd532a809d280929fd55fee44aef68fd98ea0d8a0bd03680",
+      "dept": "מכניקה"
+    },
+    {
+      "name": "10858004",
+      "type": "fixed",
+      "assignedHash": "8a0551a0ea68f0e1c4dcdc0ee2f2cc2e34f4dfba34cd6f23f5e19c5511c91af6",
+      "dept": "אופטיקה"
+    },
+    {
+      "name": "10858104",
+      "type": "fixed",
+      "assignedHash": "0ff39c933b52efcd29f0f10da14ab24b110d1e5b56cc8f87a7d8aeaa9efa547d",
+      "dept": "אלקטרוניקה"
+    },
+    {
+      "name": "81683403",
+      "type": "fixed",
+      "assignedHash": "7c5f831dfcea96b4718175fcf1d80b680281920918633af6ce4392f589e8e02a",
+      "dept": "אלקטרוניקה"
+    },
+    {
+      "name": "32329104",
+      "type": "pool"
+    },
+    {
+      "name": "32328504",
+      "type": "pool"
+    },
+    {
+      "name": "28556804",
+      "type": "fixed",
+      "assignedHash": "1356b0a69bb0971dd7be957755b4d844171d324fcb0e38ac9f1e3dc30320e7b5",
+      "dept": "אלקטרוניקה"
+    },
+    {
+      "name": "87688903",
+      "type": "fixed",
+      "assignedHash": "d77e2d751e8f8be2b302c9d565567bd0a16ce5da7d33830cee959847c2f75bbd",
+      "dept": "אלקטרוניקה"
     }
   ]
 }
