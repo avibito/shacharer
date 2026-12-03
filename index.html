@@ -219,6 +219,7 @@ details summary{cursor:pointer;list-style-position:inside}
   <div class="field stack"><label for="dayType">סוג יום</label>
    <select id="dayType">
     <option value="fixed">מקום עבודה קבוע (כרטיס)</option>
+    <option value="wfh">עבודה מהבית</option>
     <option value="external">אתר חיצוני (כולל נסיעות)</option>
     <option value="fixedClock">אתר קבוע — דווח בשעון נוכחות</option>
     <option value="abroad">עבודה בחו״ל</option>
@@ -525,7 +526,7 @@ details summary{cursor:pointer;list-style-position:inside}
    שחרר v17 — single-pass rewrite of the v7…v16.2 layered patches.
    Storage keys and the record format are unchanged so existing data loads as-is.
    ========================================================================== */
-const VERSION = '19.1';
+const VERSION = '19.2';
 const KEY = 'shacharerHistory';          // { "D.M.YYYY": record }
 const SK  = 'shacharerCombinedSettings'; // calculation settings
 const BK  = 'shacharerV14Balances';      // { vacation, sick }
@@ -541,7 +542,7 @@ const TIME_FIELDS = [
   ['returnHome', 'חזרה הביתה',       '🏠'],
 ];
 const TIME_IDS = TIME_FIELDS.map(f => f[0]);
-const TYPES = { fixed:'מקום קבוע', external:'אתר חיצוני', fixedClock:'דווח בשעון נוכחות', abroad:'עבודה בחו״ל', vacation:'חופשה', sick:'מחלה' };
+const TYPES = { fixed:'מקום קבוע', wfh:'עבודה מהבית', external:'אתר חיצוני', fixedClock:'דווח בשעון נוכחות', abroad:'עבודה בחו״ל', vacation:'חופשה', sick:'מחלה' };
 const NON_TIMED = new Set(['fixedClock','vacation','sick']);
 const ABSENCE   = new Set(['vacation','sick']);
 const DEFAULTS  = { regular:9, thursdayRegular:8.5, meal1:10, meal2:12, maxDaily:12.5, deductCoffee:false, vehicles:[], reporterName:'', recipientName:'', recipientPhone:'' };
@@ -778,13 +779,16 @@ const selectedKey = () => isoToKey(state.date);
 const current = () => getHistory()[selectedKey()] || {};
 
 /* ---------- day form ---------- */
+// Travel times; not shown when working from home.
+const TRAVEL = new Set(['leaveHome', 'arriveDest', 'returnHome']);
 function buildDayForm() {
   $('stamps').innerHTML = TIME_FIELDS.map(([id, label, icon]) =>
-    `<button type="button" data-stamp="${id}">${icon} ${label}<small id="stamp_${id}"></small></button>`).join('');
+    `<button type="button" data-stamp="${id}"${TRAVEL.has(id) ? ' data-travel' : ''}>${icon} ${label}<small id="stamp_${id}"></small></button>`).join('');
   // Grouped by the stages of the day, so the morning arrival and the evening return are not confused.
   const STAGE = { leaveHome: '🌅 בדרך לעבודה', startWork: '🧰 בעבודה', returnHome: '🌆 בדרך הביתה' };
-  $('timeFields').innerHTML = TIME_FIELDS.map(([id, label]) => (STAGE[id] ? `<div class="stage">${STAGE[id]}</div>` : '') +
-    `<div class="field"><label for="${id}">${label}</label><input type="text" readonly placeholder="HH:MM" class="clock-input" id="${id}"></div>`).join('');
+  const travel = id => TRAVEL.has(id) ? ' data-travel' : '';
+  $('timeFields').innerHTML = TIME_FIELDS.map(([id, label]) => (STAGE[id] ? `<div class="stage"${travel(id)}>${STAGE[id]}</div>` : '') +
+    `<div class="field"${travel(id)}><label for="${id}">${label}</label><input type="text" readonly placeholder="HH:MM" class="clock-input" id="${id}"></div>`).join('');
 }
 
 function readForm() {
@@ -818,11 +822,12 @@ function showTypeFields() {
   $('countryRow').classList.toggle('hidden', t !== 'abroad');
   $('clockRow').classList.toggle('hidden', t !== 'fixedClock');
   $('absenceBox').classList.toggle('hidden', !ABSENCE.has(t));
-  $('siteRow').classList.toggle('hidden', ABSENCE.has(t));
+  $('siteRow').classList.toggle('hidden', ABSENCE.has(t) || t === 'wfh');
   $('vehiclePanel').classList.toggle('hidden', ABSENCE.has(t) && !$('trips').children.length);
   const nonTimed = NON_TIMED.has(t);
   $('timeFields').classList.toggle('hidden', nonTimed);
   $('stamps').classList.toggle('hidden', nonTimed);
+  document.querySelectorAll('[data-travel]').forEach(el => el.classList.toggle('hidden', t === 'wfh'));
   const hours = $('absenceUnit').value === 'hours';
   $('absHoursRow').classList.toggle('hidden', !hours);
   $('absDaysRow').classList.toggle('hidden', hours);
