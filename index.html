@@ -526,7 +526,7 @@ details summary{cursor:pointer;list-style-position:inside}
    שחרר v17 — single-pass rewrite of the v7…v16.2 layered patches.
    Storage keys and the record format are unchanged so existing data loads as-is.
    ========================================================================== */
-const VERSION = '19.2';
+const VERSION = '19.3';
 const KEY = 'shacharerHistory';          // { "D.M.YYYY": record }
 const SK  = 'shacharerCombinedSettings'; // calculation settings
 const BK  = 'shacharerV14Balances';      // { vacation, sick }
@@ -2091,15 +2091,19 @@ const isStandalone = () => matchMedia('(display-mode: standalone)').matches || n
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function installHowTo() {
   if (installEvent) return 'לחץ על ״התקן״ והאפליקציה תתווסף למסך הבית.';
-  if (isIOS()) return 'באייפון: פתח ב-Safari, לחץ על כפתור השיתוף ⬆️ ובחר ״הוסף למסך הבית״.';
-  return 'בתפריט הדפדפן (⋮) בחר ״התקנת אפליקציה״ או ״הוספה למסך הבית״.';
+  if (isIOS()) return 'באייפון: אם נפתח מתוך וואטסאפ — לחץ על סמל Safari בפינה. ב-Safari: שיתוף ⬆️ ← ״הוסף למסך הבית״.';
+  return 'אם נפתח מתוך וואטסאפ — ⋮ ← ״פתח ב-Chrome״. ב-Chrome: ⋮ ← ״התקנת אפליקציה״ או ״הוספה למסך הבית״.';
 }
 function renderInstall() {
   const installed = isStandalone();
   let dismissed = 0; try { dismissed = Number(localStorage.getItem('shacharerInstallLater')) || 0; } catch {}
-  const snoozed = Date.now() - dismissed < 14 * 864e5;
+  // Not installed = data lives in this browser only (in WhatsApp's browser it may be lost), so keep reminding:
+  // a "later" lasts one day once reports exist, two weeks before that.
+  const hasData = Object.keys(getHistory()).length > 0;
+  const snoozed = Date.now() - dismissed < (hasData ? 1 : 14) * 864e5;
   $('installBar').classList.toggle('hidden', installed || snoozed);
-  $('installText').textContent = '📲 התקן את שחרר למסך הבית — נפתחת כמו אפליקציה ועובדת גם בלי אינטרנט. ' + (installEvent ? '' : installHowTo());
+  $('installText').textContent = '📲 התקן את שחרר למסך הבית — נפתחת כמו אפליקציה ועובדת גם בלי אינטרנט. ' + (installEvent ? '' : installHowTo()) +
+    (hasData && !installEvent ? ' ⚠ דיווחים שנרשמו כאן לא עוברים לאפליקציה המותקנת — לפני ההתקנה: היסטוריה ← ״גיבוי מלא JSON״, ואחריה ״ייבוא נתונים״.' : '');
   ['installBtn','installBtn2'].forEach(id => $(id).classList.toggle('hidden', !installEvent || installed));
   $('installSettingsText').textContent = installed ? '✓ האפליקציה מותקנת במכשיר זה.' : installHowTo();
   $('welcomeInstallHint').textContent = installed ? ' (✓ כבר מותקנת)' : ' — ' + installHowTo();
