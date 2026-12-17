@@ -129,6 +129,7 @@ details summary{cursor:pointer;list-style-position:inside}
 .seg button.selected{background:#063b41;border-color:#25f4e8;font-weight:700}
 .nav .range{flex:1.4;text-align:center;font-weight:700;font-size:14px;direction:ltr;unicode-bidi:isolate}
 #timeFields .stage{margin:14px 0 2px;font-size:13px;font-weight:700;color:var(--accent2)}
+.feature-off{display:none!important}
 .veh-item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid #253246}
 .veh-item button{padding:6px 12px;font-size:13px;font-weight:400}
 .veh-add{display:flex;gap:8px;margin-top:10px}
@@ -193,7 +194,7 @@ details summary{cursor:pointer;list-style-position:inside}
   <h2>👋 ברוכים הבאים לשחרר</h2>
   <ul>
    <li><b>דיווח יומי</b> — לוחצים על כפתורי ההחתמה (יציאה מהבית, התחלת עבודה, סיום…) והשעה נרשמת לבד.</li>
-   <li><b>רכב תפעולי</b> — כל יציאה ברכב הצוות: ״➕ הוסף נסיעה״.</li>
+   <li data-veh><b>רכב תפעולי</b> — כל יציאה ברכב הצוות: ״➕ הוסף נסיעה״.</li>
    <li><b>היסטוריה</b> — סיכום חודשי של שעות ושל הרכב, וייצוא ל-CSV.</li>
    <li><b>פרטיות</b> — הנתונים נשמרים רק בטלפון שלך. אין שרת ואף אחד אחר לא רואה אותם.</li>
   </ul>
@@ -310,7 +311,7 @@ details summary{cursor:pointer;list-style-position:inside}
  </div>
 
  <div class="panel">
-  <h2 id="vehicleSummary">🚗 רכב תפעולי — סיכום חודשי</h2>
+  <h2 id="vehicleSummary" data-veh-panel>🚗 רכב תפעולי — סיכום חודשי</h2>
   <div class="tiles">
    <div class="tile"><small>נסיעות</small><strong id="vTrips">0</strong></div>
    <div class="tile"><small>ימי שימוש</small><strong id="vDays">0</strong></div>
@@ -426,7 +427,7 @@ details summary{cursor:pointer;list-style-position:inside}
   <button type="button" id="saveSettings" class="primary">שמור הגדרות</button>
   <p id="settingsStatus" class="status"></p>
  </div>
- <div class="panel" id="sendSettings">
+ <div class="panel" id="sendSettings" data-veh>
   <h2>📤 שליחת סיכום רכב</h2>
   <p class="small">הסיכום החודשי של הרכב התפעולי נשלח רק למקבלים שאושרו על ידי מפתח האפליקציה. רק נתוני הנסיעות נשלחים, לא שעות העבודה.</p>
   <div class="field stack"><label for="reporterName">השם שלך</label><input id="reporterName" placeholder="ישראל ישראלי" autocomplete="name"></div>
@@ -463,7 +464,7 @@ details summary{cursor:pointer;list-style-position:inside}
   <p class="small" id="installSettingsText"></p>
   <div class="actions"><button type="button" id="installBtn2" class="primary hidden">📲 התקן אפליקציה</button><button type="button" id="shareApp">🔗 שתף קישור לאפליקציה</button><button type="button" id="showWelcome">📖 הצג שוב את ההסבר</button></div>
  </div>
- <div class="panel" id="vehicleSettings">
+ <div class="panel" id="vehicleSettings" data-veh>
   <h2>🚗 רכבים תפעוליים</h2>
   <p class="small">רכבי הצוות שיופיעו לבחירה מהירה בדיווח נסיעה. אפשר מספר רישוי, כינוי או שניהם.</p>
   <p id="fleetNote" class="note hidden"></p>
@@ -526,7 +527,7 @@ details summary{cursor:pointer;list-style-position:inside}
    שחרר v17 — single-pass rewrite of the v7…v16.2 layered patches.
    Storage keys and the record format are unchanged so existing data loads as-is.
    ========================================================================== */
-const VERSION = '19.3';
+const VERSION = '19.4';
 const KEY = 'shacharerHistory';          // { "D.M.YYYY": record }
 const SK  = 'shacharerCombinedSettings'; // calculation settings
 const BK  = 'shacharerV14Balances';      // { vacation, sick }
@@ -647,7 +648,7 @@ function analyze(d, key) {
 
   if (NON_TIMED.has(type)) {
     if (type === 'fixedClock' && !d.clockConfirmed) problems.push('נדרש אישור דיווח בשעון נוכחות');
-    if (!ABSENCE.has(type)) problems.push(...tripProblems(d));
+    if (!ABSENCE.has(type) && vehiclesOn()) problems.push(...tripProblems(d));
     return { type, quota, absence, problems, flags:[], over:0, excluded:true, complete:!problems.length, ok:!problems.length, gross:null, net:null };
   }
 
@@ -674,7 +675,7 @@ function analyze(d, key) {
 
   if (ext && !d.siteName) problems.push('לא צוין שם האתר החיצוני');
   if (type === 'abroad' && !d.country) problems.push('לא צוינה מדינה בעבודה בחו״ל');
-  problems.push(...tripProblems(d));
+  if (vehiclesOn()) problems.push(...tripProblems(d));
 
   const net = gross === null || gross > MAX_SPAN ? null : Math.max(0, gross - deduct);
   // Over the daily maximum: hours still count, but the day needs a recorded approval.
@@ -1084,7 +1085,7 @@ function reportText(d, key) {
     const o = overtime(r); if (o && o.extra) lines.push(`מעל מכסה: ${fmt(o.extra)}`);
     if (r.over) lines.push(`חריגה מעל ${fmt(r.max)} שעות: ${fmt(r.over)}` + (d.overApproved && d.overApprover ? ` — אושר על ידי ${d.overApprover}` : ' — טרם אושר'));
   }
-  tripsOf(d).forEach((t, i) => lines.push(`🚗 נסיעה ${i + 1}: ${tripText(t).replace(/[\u2066\u2069]/g, '')}`));
+  if (vehiclesOn()) tripsOf(d).forEach((t, i) => lines.push(`🚗 נסיעה ${i + 1}: ${tripText(t).replace(/[\u2066\u2069]/g, '')}`));
   if (d.notes) lines.push(`הערות: ${d.notes}`);
   if (d.locationUrl && d.locationUrl.startsWith('https://')) lines.push(`מיקום: ${d.locationUrl}`);
   return lines.join('\n');
@@ -1266,6 +1267,14 @@ const hashOfName = n => nameHashCache.get(normName(n)) || '';
 const OTHER_POOL = '__other_pool__';
 const hasFleet = () => fleet().length > 0;
 const myFleetVehicle = () => { const h = hashOfName(settings.reporterName); return h ? fleet().find(v => v.type === 'fixed' && v.assignedHash === h) : null; };
+/** Operational-vehicle features (trips, fleet, manager summaries). Off via config.json → features.vehicles: false. */
+const vehiclesOn = () => !(appConfig.features && appConfig.features.vehicles === false);
+function applyFeatures() {
+  const on = vehiclesOn();
+  document.querySelectorAll('[data-veh]').forEach(el => el.classList.toggle('feature-off', !on));
+  const vp = $('vehicleSummary')?.closest('.panel'); if (vp) vp.classList.toggle('feature-off', !on);
+  ['vehiclePanel', 'teamPanel', 'managerPanel'].forEach(id => $(id).classList.toggle('feature-off', !on));
+}
 const WORK_DAYS = () => Array.isArray(appConfig.workDays) && appConfig.workDays.length ? appConfig.workDays : [0, 1, 2, 3, 4]; // Sun–Thu
 function currentRecipient() {
   const list = recipients();
@@ -1275,12 +1284,12 @@ function currentRecipient() {
 }
 async function loadConfig() {
   const cached = readJSON('shacharerConfig', null);
-  if (cached && Array.isArray(cached.recipients)) { appConfig = cached; renderSendSettings(); renderManager(); }
+  if (cached && Array.isArray(cached.recipients)) { appConfig = cached; renderSendSettings(); renderManager(); applyFeatures(); }
   try {
     const res = await fetch('./config.json', { cache: 'no-cache' });
     if (res.ok) { const c = await res.json(); if (c && Array.isArray(c.recipients)) { appConfig = c; try { localStorage.setItem('shacharerConfig', JSON.stringify(c)); } catch {} } }
   } catch {}
-  renderSendSettings(); renderManager();
+  renderSendSettings(); renderManager(); applyFeatures(); renderCalc();
   await hashNames([settings.reporterName || '']);
   renderFleetMode();
 }
@@ -1321,6 +1330,7 @@ function renderManager() {
 const MAX_FAILS = 5, LOCK_MS = 10 * 60 * 1000;
 let logoTaps = [];
 function onLogoTap() {
+  if (!vehiclesOn()) return; // manager mode exists only for vehicle summaries
   const now = Date.now();
   logoTaps = logoTaps.filter(t => now - t < 3000).concat(now);
   if (logoTaps.length < 5) return;
@@ -1805,7 +1815,7 @@ function exportHoursXlsx() {
     { title: `דוח שעות חודשי — ${monthLabel()}${who ? ' — ' + who : ''}`, subtitle: `הופק ב-${isoToDisplay(todayIso())} מאפליקציית שחרר. ${showQuota ? '' : 'עמודות התקן וההפרש מוסתרות (קליק ימני על כותרות העמודות ← הצג).'}`,
       hiddenCols: showQuota ? [] : [12, 13] });
   const sheets = [sheet];
-  const trips = monthTrips(data);
+  const trips = vehiclesOn() ? monthTrips(data) : [];
   if (trips.length) sheets.push(tableSheet('נסיעות רכב', ['תאריך', 'יום', 'רכב', 'יציאה מ', 'יעד', 'שעת יציאה', 'שעת חזרה', 'משך', 'ק״מ', 'תפקיד'],
     trips.map(x => { const iso = keyToIso(x.k), km = tripKm(x); return [{ d: iso }, WEEKDAYS[dateOf(iso).getDay()], x.vehicle, TRIP_FROM[x.from] || TRIP_FROM.home, x.to,
       t(x.depart), t(x.ret), tripMinutes(x) === null ? '' : { m: tripMinutes(x) }, km ?? '', TRIP_ROLE[x.role] || TRIP_ROLE.driver]; }),
